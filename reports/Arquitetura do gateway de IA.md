@@ -1,5 +1,7 @@
 # Mostre por onde cada resposta passa
 
+Este relatório registra a pesquisa e a proposta inicial. O README descreve a implementação, os testes e os dois modos de execução. [Estado do projeto](../README.md)
+
 O melhor ponto de partida para o portfólio é um **chat em streaming com um inspetor de execução sincronizado à conversa**. O visitante acompanha o gateway aplicando limites, escolhendo um modelo da Groq, executando uma ferramenta de leitura e transmitindo a resposta. A interface clara funciona como demonstração da arquitetura, pois cada etapa visual vem de um evento do servidor ou de um replay identificado. A primeira versão pode ter um único provedor e ainda demonstrar as responsabilidades centrais de um gateway, incluindo políticas, observabilidade, controle de consumo e recuperação de falhas. A publicação começa com um replay determinístico e ativa o modo ao vivo depois que as cotas, o orçamento e o cancelamento passarem pelos testes no ambiente público.
 
 ## O chat é o primeiro cliente do gateway

@@ -1,0 +1,36 @@
+services:
+  web:
+    build: ./web
+    environment:
+      APP_ORIGIN: http://localhost:3000
+      LIVE_ENABLED: ${LIVE_ENABLED:-0}
+      GATEWAY_INTERNAL_URL: http://gateway:8080
+      GATEWAY_INTERNAL_TOKEN: ${GATEWAY_INTERNAL_TOKEN:?Configure the private service token}
+      GATEWAY_SESSION_KEY: ${GATEWAY_SESSION_KEY:?Configure the cookie signing key}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - gateway
+  gateway:
+    build: ./gateway
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?Configure the provider key}
+      GATEWAY_INTERNAL_TOKEN: ${GATEWAY_INTERNAL_TOKEN:?Configure the private service token}
+      REDIS_CONNECTION: redis:6379,abortConnect=false
+      GATEWAY_DAILY_BUDGET_MICRO_USD: ${GATEWAY_DAILY_BUDGET_MICRO_USD:-1000000}
+      GATEWAY_CONCURRENT_RUNS: ${GATEWAY_CONCURRENT_RUNS:-8}
+    depends_on:
+      redis:
+        condition: service_healthy
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+volumes:
+  redis-data:
