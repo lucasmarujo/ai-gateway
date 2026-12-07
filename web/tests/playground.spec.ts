@@ -67,7 +67,7 @@ test("RAG replay links a citation to its source and shows vector stages", async 
 test("MCP replay exposes discovery and invocation as separate nodes", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /^Consultar via MCP/ }).click();
-  await expect(page.getByRole("status")).toHaveText("Concluída", { timeout: 10_000 });
+  await expect(page.getByRole("region", { name: "Mapa da execução" }).getByRole("status")).toHaveText("Concluída", { timeout: 10_000 });
   await expect(page.getByRole("button", { name: /^Descoberta MCP/ })).toBeVisible();
   await page.getByRole("button", { name: /^Chamada MCP/ }).click();
   await expect(page.getByText("tools/call · lookup_demo_order · Em rota de entrega")).toBeVisible();

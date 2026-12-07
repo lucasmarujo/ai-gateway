@@ -57,13 +57,21 @@ export default function Playground() {
   const [running, setRunning] = useState(false);
   const [info, setInfo] = useState(false);
   const active = useRef<AbortController | null>(null);
+  const mountVersion = useRef(0);
   const chatScroll = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (chatScroll.current) chatScroll.current.scrollTop = chatScroll.current.scrollHeight;
   }, [trace.answer, question]);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    const version = ++mountVersion.current;
+    return () => {
+      queueMicrotask(() => {
+        if (mountVersion.current === version) active.current?.abort();
+      });
+    };
+  }, []);
 
   async function run(prompt: string, replayScenario = scenario, runProfile = profile) {
     if (!prompt.trim() || active.current) return;

@@ -38,7 +38,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: |
+          cp -R .next/static .next/standalone/.next/static
+          cp -R public .next/standalone/public
+          npm test
+        env:
+          PLAYWRIGHT_STANDALONE: "1"
   embeddings:
     runs-on: ubuntu-latest
     steps:
