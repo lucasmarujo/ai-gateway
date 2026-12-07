@@ -54,7 +54,7 @@ internal sealed class GroqClient(HttpClient client)
         }
     ];
 
-    public async Task<Completion> CompleteAsync(Model model, IReadOnlyList<object> messages, bool useTools,
+    public async Task<Completion> CompleteAsync(Model model, IReadOnlyList<object> messages, bool useTools, string? style,
         Func<string, Task> onText, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
@@ -67,6 +67,7 @@ internal sealed class GroqClient(HttpClient client)
                 max_completion_tokens = GatewaySettings.OutputTokens,
                 include_reasoning = false,
                 reasoning_effort = "low",
+                temperature = style switch { "precise" => .2m, "creative" => .9m, _ => .5m },
                 tools = useTools ? Tools : null,
                 tool_choice = useTools ? "auto" : null,
                 parallel_tool_calls = useTools ? (bool?)false : null

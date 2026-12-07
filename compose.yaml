@@ -19,9 +19,34 @@ services:
       REDIS_CONNECTION: redis:6379,abortConnect=false
       GATEWAY_DAILY_BUDGET_MICRO_USD: ${GATEWAY_DAILY_BUDGET_MICRO_USD:-1000000}
       GATEWAY_CONCURRENT_RUNS: ${GATEWAY_CONCURRENT_RUNS:-8}
+      MCP_INTERNAL_URL: http://mcp:8080/mcp
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:?Configure the MCP service token}
+      EMBEDDINGS_INTERNAL_URL: http://embeddings:8090
+      EMBEDDINGS_INTERNAL_TOKEN: ${EMBEDDINGS_INTERNAL_TOKEN:?Configure the embeddings service token}
     depends_on:
       redis:
         condition: service_healthy
+      mcp:
+        condition: service_started
+      embeddings:
+        condition: service_healthy
+  mcp:
+    build: ./gateway
+    environment:
+      GATEWAY_ROLE: mcp
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:?Configure the MCP service token}
+  embeddings:
+    build: ./embeddings
+    environment:
+      EMBEDDINGS_INTERNAL_TOKEN: ${EMBEDDINGS_INTERNAL_TOKEN:?Configure the embeddings service token}
+    volumes:
+      - embedding-model:/home/embeddings/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8090/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 180s
   redis:
     image: redis:8-alpine
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
@@ -34,3 +59,4 @@ services:
       retries: 10
 volumes:
   redis-data:
+  embedding-model:

@@ -46,8 +46,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const body = await readBody(req);
-    const { profile, messages } = body;
-    if (!Array.isArray(messages) || messages.length > 7 || (profile !== "fast" && profile !== "tools")) {
+    const { profile, messages, style } = body;
+    if (!Array.isArray(messages) || messages.length > 7 ||
+        (profile !== "fast" && profile !== "tools" && profile !== "mcp" && profile !== "rag") ||
+        (style !== undefined && style !== "precise" && style !== "balanced" && style !== "creative")) {
       throw new InvalidRequest(400);
     }
 
@@ -59,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const upstream = await fetch(new URL("/internal/runs", backend), {
       method: "POST",
       headers: { Authorization: "Bearer " + serviceToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ profile, messages, session, origin: sign(sessionKey, "origin:" + ip) }),
+      body: JSON.stringify({ profile, messages, style, session, origin: sign(sessionKey, "origin:" + ip) }),
       signal: abort.signal,
       redirect: "error",
     });
@@ -123,7 +125,7 @@ async function readBody(req: NextApiRequest) {
   try {
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (typeof body !== "object" || body === null) throw new InvalidRequest(400);
-    return body as { profile: unknown; messages: unknown };
+    return body as { profile: unknown; messages: unknown; style?: unknown };
   } catch {
     throw new InvalidRequest(400);
   }

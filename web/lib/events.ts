@@ -1,7 +1,10 @@
-export type Profile = "fast" | "tools";
-export type StepId = "admission" | "route" | "inference" | "retry" | "tool" | "generation" | "response";
+export type Profile = "fast" | "tools" | "mcp" | "rag";
+export type ResponseStyle = "precise" | "balanced" | "creative";
+export type StepId = "admission" | "route" | "inference" | "retry" | "tool" | "mcp_discovery" |
+  "mcp_call" | "embedding" | "retrieval" | "generation" | "response";
 export type StepState = "active" | "done" | "error";
 export type ChatMessage = { role: "user" | "assistant"; content: string };
+export type Source = { id: string; title: string; excerpt: string; score: number };
 
 export type StepPayload = {
   id: StepId;
@@ -27,6 +30,7 @@ export type EventBody =
   | { type: "run_started"; payload: { profile: Profile; policy: string } }
   | { type: "step"; payload: StepPayload }
   | { type: "delta"; payload: { text: string } }
+  | { type: "sources"; payload: { items: Source[] } }
   | { type: "run_finished"; payload: Metrics }
   | { type: "run_error"; payload: { code: string } };
 
@@ -37,14 +41,16 @@ export type Trace = {
   runId: string;
   lastSequence: number;
   policy: string;
+  profile: Profile | null;
   stages: Stage[];
+  sources: Source[];
   answer: string;
   metrics: Metrics | null;
   error: string | null;
 };
 
 export function emptyTrace(): Trace {
-  return { runId: "", lastSequence: 0, policy: "", stages: [], answer: "", metrics: null, error: null };
+  return { runId: "", lastSequence: 0, policy: "", profile: null, stages: [], sources: [], answer: "", metrics: null, error: null };
 }
 
 export function applyEvent(trace: Trace, event: RunEvent): Trace {
@@ -57,7 +63,7 @@ export function applyEvent(trace: Trace, event: RunEvent): Trace {
   const next = { ...trace, runId: event.runId, lastSequence: event.sequence };
   switch (event.type) {
     case "run_started":
-      return { ...next, policy: event.payload.policy };
+      return { ...next, policy: event.payload.policy, profile: event.payload.profile };
     case "step": {
       const previous = trace.stages.find((stage) => stage.id === event.payload.id);
       const stage = {
@@ -72,6 +78,8 @@ export function applyEvent(trace: Trace, event: RunEvent): Trace {
     }
     case "delta":
       return { ...next, answer: trace.answer + event.payload.text };
+    case "sources":
+      return { ...next, sources: event.payload.items };
     case "run_finished":
       return { ...next, metrics: event.payload };
     case "run_error":

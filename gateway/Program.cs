@@ -9,6 +9,13 @@ using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["GATEWAY_ROLE"] == "mcp")
+{
+    await using var catalog = McpCatalogHost.Create(builder);
+    await catalog.RunAsync();
+    return;
+}
+
 var settings = GatewaySettings.Load(builder.Configuration);
 await using var redis = await ConnectionMultiplexer.ConnectAsync(settings.Redis);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = GatewaySettings.MaxBodyBytes);
@@ -16,6 +23,18 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton<IAdmission, RedisAdmission>();
 builder.Services.AddSingleton<IConnectionMultiplexer>(redis);
 builder.Services.AddScoped<RunExecutor>();
+builder.Services.AddSingleton<RagService>();
+builder.Services.AddSingleton<McpCatalogClient>();
+builder.Services.AddHttpClient("private-services", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.MaxResponseContentBufferSize = 128 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    ConnectTimeout = TimeSpan.FromSeconds(3),
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 builder.Services.AddHttpClient<GroqClient>(client =>
 {
     client.BaseAddress = new Uri("https://api.groq.com/openai/v1/");

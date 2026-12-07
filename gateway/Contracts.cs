@@ -29,11 +29,12 @@ internal sealed record GatewaySettings(string ApiKey, string InternalToken, stri
 
 internal sealed record ChatMessage(string Role, string Content);
 
-internal sealed record RunRequest(string Profile, string Session, string Origin, ChatMessage[] Messages)
+internal sealed record RunRequest(string Profile, string Session, string Origin, ChatMessage[] Messages, string? Style = null)
 {
     public bool IsValid()
     {
-        if (Profile is not ("fast" or "tools") || !IsIdentifier(Session) || !IsIdentifier(Origin) ||
+        if (Profile is not ("fast" or "tools" or "mcp" or "rag") || Style is not (null or "precise" or "balanced" or "creative") ||
+            !IsIdentifier(Session) || !IsIdentifier(Origin) ||
             Messages is not { Length: > 0 and <= 7 } || Messages.Length % 2 == 0)
             return false;
 

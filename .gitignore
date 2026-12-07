@@ -8,6 +8,8 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 next-env.d.ts
+__pycache__/
+.venv/
 .env
 .env.*
 !.env.example

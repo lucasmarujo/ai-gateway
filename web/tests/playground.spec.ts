@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("replay shows the tool, model and response with accessible details", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Rastrear pedido Modelo/ }).click();
+  await page.getByRole("button", { name: /^Rastrear pedido/ }).click();
   await expect(page.getByText("A próxima atualização será a confirmação")).toBeVisible();
   await expect(page.getByText("Concluída", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Ferramenta local/ }).focus();
@@ -13,7 +13,7 @@ test("replay shows the tool, model and response with accessible details", async 
 
 test("429 replay recovers and identifies the retry policy", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Simular erro 429 Recuperação/ }).click();
+  await page.getByRole("button", { name: /^Simular erro 429/ }).click();
   await expect(page.getByText("A segunda tentativa concluiu a resposta.")).toBeVisible();
   await page.getByRole("button", { name: /^Recuperação/ }).click();
   await expect(page.getByText("429 · nova tentativa no mesmo modelo")).toBeVisible();
@@ -52,4 +52,38 @@ test("live request requires a configured deployment and leaves replay usable", a
   await expect(page.getByText("O modo ao vivo está desligado neste ambiente.")).toBeVisible();
   await page.getByRole("button", { name: "Replay", exact: true }).click();
   await expect(page.getByText("Experimente uma execução")).toBeVisible();
+});
+
+test("RAG replay links a citation to its source and shows vector stages", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Buscar na base RAG/ }).click();
+  await page.getByRole("button", { name: "Ver fonte S1" }).click();
+  await expect(page.getByRole("button", { name: /^Embeddings/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Busca vetorial/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Fontes recuperadas" })).toContainText("48 horas");
+});
+
+test("MCP replay exposes discovery and invocation as separate nodes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Consultar via MCP/ }).click();
+  await expect(page.getByRole("status")).toHaveText("Concluída", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /^Descoberta MCP/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Chamada MCP/ }).click();
+  await expect(page.getByText("tools/call · lookup_demo_order · Em rota de entrega")).toBeVisible();
+});
+
+test("live profile and response style are submitted together", async ({ page }) => {
+  await page.route("**/api/runs", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      profile: "rag", style: "precise", messages: [{ role: "user", content: "Como abro um chamado?" }],
+    });
+    await route.fulfill({ status: 503, json: { error: "live_disabled" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Groq ao vivo" }).click();
+  await page.getByRole("combobox", { name: "Perfil do modelo" }).selectOption("rag");
+  await page.getByRole("combobox", { name: "Estilo da resposta" }).selectOption("precise");
+  await page.getByRole("textbox", { name: "Sua mensagem" }).fill("Como abro um chamado?");
+  await page.getByRole("textbox", { name: "Sua mensagem" }).press("Enter");
+  await expect(page.getByText("O modo ao vivo está desligado neste ambiente.")).toBeVisible();
 });
