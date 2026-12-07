@@ -72,12 +72,21 @@ test("MCP replay exposes discovery and invocation as separate nodes", async ({ p
   await expect(page.getByText("tools/call · lookup_demo_order · Em rota de entrega")).toBeVisible();
 });
 
-test("live profile and response style are submitted together", async ({ page }) => {
+test("live options are sent together and native Groq citations open the source", async ({ page }) => {
   await page.route("**/api/runs", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       profile: "rag", style: "precise", messages: [{ role: "user", content: "Como abro um chamado?" }],
     });
-    await route.fulfill({ status: 503, json: { error: "live_disabled" } });
+    const stream = [
+      { type: "run_started", payload: { profile: "rag", policy: "router-v2" } },
+      { type: "sources", payload: { items: [{ id: "S1", title: "Objeto avariado", excerpt: "Abra o chamado em até 48 horas.", score: .68 }] } },
+      { type: "delta", payload: { text: "O prazo é de 48 horas【S1】." } },
+      { type: "run_finished", payload: { durationMs: 20, firstTextMs: 10, attempts: 1, inputTokens: 1,
+        outputTokens: 1, costMicroUsd: 1, usagePartial: false } },
+    ].map((event, index) => "data: " + JSON.stringify({
+      ...event, version: 1, runId: "rag-live", sequence: index + 1, timeMs: index * 5,
+    }) + "\n\n").join("");
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: stream });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Groq ao vivo" }).click();
@@ -85,5 +94,6 @@ test("live profile and response style are submitted together", async ({ page }) 
   await page.getByRole("combobox", { name: "Estilo da resposta" }).selectOption("precise");
   await page.getByRole("textbox", { name: "Sua mensagem" }).fill("Como abro um chamado?");
   await page.getByRole("textbox", { name: "Sua mensagem" }).press("Enter");
-  await expect(page.getByText("O modo ao vivo está desligado neste ambiente.")).toBeVisible();
+  await page.getByRole("button", { name: "Ver fonte S1" }).click();
+  await expect(page.getByRole("region", { name: "Fontes recuperadas" })).toContainText("Abra o chamado");
 });

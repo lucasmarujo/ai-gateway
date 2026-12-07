@@ -239,8 +239,8 @@ export default function Playground() {
               {question && <div className="message user">{question}</div>}
               {question && (running || trace.answer) && <div className="assistant-block">
                 <div className="assistant-label"><Sparkles size={15} /> {mode === "live" ? "Groq" : "Assistente · Replay"}</div>
-                <div className="message assistant">{trace.answer ? trace.answer.split(/(\[S\d+\])/g).map((fragment, index) => {
-                  const cited = trace.sources.find((item) => "[" + item.id + "]" === fragment);
+                <div className="message assistant">{trace.answer ? trace.answer.split(/(\[S\d+\]|【S\d+】)/g).map((fragment, index) => {
+                  const cited = index % 2 === 1 && trace.sources.find((item) => item.id === fragment.slice(1, -1));
                   return cited ? <button key={index} type="button" className="citation" aria-label={"Ver fonte " + cited.id} onClick={() => {
                     setSelected("retrieval");
                     setTab("trace");
