@@ -106,7 +106,7 @@ h1 span { color: var(--green); }
 .diagram-icon { display: grid; place-items: center; height: 24px; border-radius: 6px; color: var(--green); background: #edf5ef; }
 .diagram-copy strong, .diagram-copy small { display: block; white-space: nowrap; }
 .diagram-copy strong { font-size: 12px; line-height: 1.2; letter-spacing: -.025em; }
-.diagram-copy small { font-size: 9.5px; margin-top: 3px; color: var(--muted); }
+.diagram-copy small { font-size: 9.5px; margin-top: 3px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .diagram-state { display: flex; align-items: center; gap: 4px; grid-column: 1/-1; color: var(--muted); font: 600 9px var(--mono); }
 .diagram-node.done .diagram-state, .diagram-node.active .diagram-state { color: var(--green); }
 .diagram-node.error .diagram-state { color: #9d392f; }

@@ -140,7 +140,8 @@ export default function ExecutionDiagram({ graph, stages, selected, onSelect, fa
         attributionPosition="bottom-left"
       >
         <Background variant={BackgroundVariant.Dots} color="#c7d8ce" gap={15} size={1.1} />
-        <Controls showInteractive={false} position="bottom-right" aria-label="Controles do diagrama" />
+        <Controls showInteractive={false} position={columns === 2 ? "top-right" : "bottom-right"}
+          orientation={columns === 2 ? "horizontal" : "vertical"} aria-label="Controles do diagrama" />
       </ReactFlow>
     </div>
   );

@@ -317,7 +317,7 @@ export default function Playground() {
                 </details>)}
               </section>}
               {trace.metrics && <p className="trace-totals">
-                {trace.metrics.attempts} chamadas · {trace.metrics.inputTokens ?? "—"} tokens de entrada · {trace.metrics.outputTokens ?? "—"} de saída
+                {trace.metrics.attempts} {trace.metrics.attempts === 1 ? "chamada" : "chamadas"} · {trace.metrics.inputTokens ?? "—"} tokens de entrada · {trace.metrics.outputTokens ?? "—"} de saída
                 {trace.metrics.usagePartial ? " · Uso parcial" : ""}
               </p>}
             </div>
