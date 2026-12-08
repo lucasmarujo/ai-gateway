@@ -63,9 +63,9 @@ internal sealed class RunEvents(HttpResponse response, string runId, long starte
 
     public long Elapsed => (long)System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
 
-    public Task SendAsync(string type, object payload, CancellationToken? token = null) =>
+    public Task SendAsync(string type, object payload, CancellationToken? token = null, long? timeMs = null) =>
         SendFrameAsync(JsonSerializer.Serialize(
-            new { version = 1, runId, sequence = ++_sequence, type, timeMs = Elapsed, payload }, Json),
+            new { version = 1, runId, sequence = ++_sequence, type, timeMs = timeMs ?? Elapsed, payload }, Json),
             token ?? cancellation);
 
     private async Task SendFrameAsync(string json, CancellationToken token)

@@ -13,7 +13,7 @@ internal sealed class RagService
     internal const string EmbeddingModel = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2";
     private const string CorpusVersion = "logistics-minilm-v1";
     private const int Dimensions = 384;
-    private const int ResultCount = 3;
+    internal const int ResultCount = 3;
     private const double MinimumSimilarity = 0.45;
 
     private static readonly KnowledgeChunk[] Corpus =

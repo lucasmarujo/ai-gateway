@@ -2,16 +2,17 @@
 
 import {
   Activity, BookOpen, Braces, Cable, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Copy, Database,
-  FlaskConical, GitFork, Layers3, Network, Plus, Radio, Send, Sparkles, Square, TriangleAlert, Zap,
+  FlaskConical, GitFork, Layers3, Network, Plus, Radio, Send, Square, TriangleAlert, Zap,
 } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
   applyEvent, emptyTrace, readRunStream,
-  type ChatMessage, type Profile, type ResponseStyle, type RunEvent, type StepId, type Trace,
+  type ChatMessage, type Profile, type ResponseStyle, type RunEvent, type Trace,
 } from "../lib/events";
 import { playReplay, scenarioIds, scenarios, type Scenario } from "../lib/replay";
-import ExecutionDiagram, { millis, stageDefinitions } from "./execution-diagram";
+import { millis } from "./execution-diagram";
+import ExecutionInspector from "./execution-inspector";
 
 const replayOnly = process.env.NEXT_PUBLIC_REPLAY_ONLY === "1";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -53,7 +54,7 @@ export default function Playground() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [trace, setTrace] = useState<Trace>(emptyTrace);
-  const [selected, setSelected] = useState<StepId | null>(null);
+  const [sourceFocus, setSourceFocus] = useState(0);
   const [running, setRunning] = useState(false);
   const [info, setInfo] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -82,7 +83,7 @@ export default function Playground() {
     setInput("");
     setQuestion(prompt);
     setTrace(emptyTrace());
-    setSelected(null);
+    setSourceFocus(0);
     setCopyStatus("");
     const history = mode === "live" ? messages.slice(-6) : [];
     const outgoing: ChatMessage[] = [...history, { role: "user", content: prompt }];
@@ -137,7 +138,7 @@ export default function Playground() {
     setMessages([]);
     setQuestion("");
     setTrace(emptyTrace());
-    setSelected(null);
+    setSourceFocus(0);
     setCopyStatus("");
   }
 
@@ -157,22 +158,7 @@ export default function Playground() {
   const completed = trace.metrics !== null;
   const lastAssistant = question && completed && mode === "live" ? 2 : 0;
   const displayedHistory = messages.slice(0, messages.length - lastAssistant);
-  const focused = selected ?? trace.stages.findLast((stage) => stage.state === "active")?.id ??
-    trace.stages.at(-1)?.id ?? "inference";
-  const inspected = trace.stages.find((stage) => stage.id === focused);
   const flowProfile = trace.profile ?? (mode === "replay" ? scenarios[scenario].profile : profile);
-  const observed = new Set(trace.stages.map((stage) => stage.id));
-  const graph: StepId[] = ["admission", "route"];
-  if (flowProfile === "rag") graph.push("embedding", "retrieval");
-  if (!completed || observed.has("inference")) graph.push("inference");
-  if (observed.has("retry") || (!trace.runId && mode === "replay" && scenario === "recovery")) graph.push("retry");
-  if (flowProfile === "tools" && (!completed || observed.has("tool"))) graph.push("tool");
-  if (flowProfile === "mcp") {
-    if (!completed || observed.has("mcp_discovery")) graph.push("mcp_discovery");
-    if (!completed || observed.has("mcp_call")) graph.push("mcp_call");
-  }
-  if (observed.has("generation") || (!completed && (flowProfile === "tools" || flowProfile === "mcp"))) graph.push("generation");
-  graph.push("response");
 
   async function copyAnswer() {
     try {
@@ -200,11 +186,7 @@ export default function Playground() {
 
       <main className="shell">
         <section className="intro">
-          <div className="intro-copy">
-            <p className="eyebrow"><Activity size={15} /> PLAYGROUND DE INFERÊNCIA</p>
-            <h1>Chat com rastreamento <span>em tempo real.</span></h1>
-            <p>Explore como o gateway usa modelos, MCP, embeddings e fontes para responder.</p>
-          </div>
+          <h1>Playground</h1>
           <div className="mode-control" aria-label="Modo de execução">
             <button type="button" className={mode === "replay" ? "mode active" : "mode"} aria-pressed={mode === "replay"} disabled={running} onClick={() => reset("replay")}><FlaskConical size={16} /> Replay</button>
             <button type="button" className={mode === "live" ? "mode active" : "mode"} aria-pressed={mode === "live"} disabled={running || replayOnly} onClick={() => reset("live")} title={replayOnly ? "Modo ao vivo disponível na instalação com backend privado." : "Executar com Groq"}><Radio size={16} /> Groq ao vivo</button>
@@ -232,9 +214,7 @@ export default function Playground() {
 
             <div className="chat-content" ref={chatScroll}>
               {!question && <div className="welcome">
-                <img className="welcome-icon" src={basePath + "/gateway-icon.webp"} alt="" width={62} height={62} />
-                <h3>{mode === "replay" ? "Experimente uma execução" : "Converse com a Groq"}</h3>
-                <p>{mode === "replay" ? "Escolha um cenário para ver como a solicitação percorre o gateway." : "Envie uma mensagem ou selecione o pedido fictício para acompanhar uma chamada de ferramenta."}</p>
+                <h3>{mode === "replay" ? "Cenários" : "Sugestões"}</h3>
                 <div className="examples">
                   {scenarioIds.filter((id) => mode === "replay" || id !== "recovery").map((id) => {
                     const Icon = scenarioIcons[id];
@@ -246,11 +226,11 @@ export default function Playground() {
               {displayedHistory.map((message, index) => <div key={index} className={"message " + message.role}>{message.content}</div>)}
               {question && <div className="message user">{question}</div>}
               {question && (running || trace.answer) && <div className="assistant-block">
-                <div className="assistant-label"><Sparkles size={15} /> {mode === "live" ? "Groq" : "Assistente · Replay"}</div>
+                <div className="assistant-label">{mode === "live" ? "Groq" : "Resposta · Replay"}</div>
                 <div className="message assistant">{trace.answer ? trace.answer.split(/(\[S\d+\]|【S\d+】)/g).map((fragment, index) => {
                   const cited = index % 2 === 1 && trace.sources.find((item) => item.id === fragment.slice(1, -1));
                   return cited ? <button key={index} type="button" className="citation" aria-label={"Ver fonte " + cited.id} onClick={() => {
-                    setSelected("retrieval");
+                    setSourceFocus((value) => value + 1);
                     setTab("trace");
                     requestAnimationFrame(() => document.getElementById("retrieved-sources")?.scrollIntoView({ block: "nearest" }));
                   }}>{cited.id}</button> : fragment;
@@ -298,8 +278,8 @@ export default function Playground() {
 
           <section className="panel trace-panel" aria-labelledby="trace-heading">
             <div className="panel-heading">
-              <span className="panel-icon trace-icon"><Network size={20} /></span>
-              <div><h2 id="trace-heading">Mapa da execução</h2><p>Selecione uma etapa para ver os detalhes</p></div>
+              <span className="panel-icon"><Network size={20} /></span>
+              <div><h2 id="trace-heading">Mapa da execução</h2><p>{trace.policy ? trace.policy + " · " : ""}Chamadas entre componentes</p></div>
               <span role="status" className={"run-state" + (running ? " running" : "") + (trace.error ? " failed" : "")}><span className="status-dot" />{running ? "Em execução" : trace.error ? "Interrompida" : completed ? "Concluída" : "Pronto"}</span>
             </div>
 
@@ -310,13 +290,8 @@ export default function Playground() {
                 <div><dt><Coins size={14} /> Custo estimado</dt><dd>{money(trace.metrics?.costMicroUsd)}{trace.metrics?.usagePartial && trace.metrics.costMicroUsd != null ? "*" : ""}</dd></div>
               </dl>
 
-              <ExecutionDiagram graph={graph} stages={trace.stages} selected={focused} onSelect={setSelected} failed={trace.error !== null} />
-
-              <div className="stage-details">
-                <div className="detail-title"><Braces size={16} /><strong>{stageDefinitions[focused].name}</strong><span>{trace.policy || "Aguardando execução"}</span></div>
-                <p>{inspected?.detail ?? stageDefinitions[focused].subtitle}{inspected?.result ? " · " + inspected.result : ""}</p>
-                {inspected?.model && <p className="stage-model">{inspected.model}</p>}
-              </div>
+              <ExecutionInspector key={trace.runId + ":" + sourceFocus} trace={trace} prompt={question}
+                profile={flowProfile} running={running} initialFocus={sourceFocus ? "retrieval" : undefined} />
               {trace.sources.length > 0 && <section className="source-panel" id="retrieved-sources" aria-label="Fontes recuperadas">
                 <h3><Database size={15} /> Fontes recuperadas</h3>
                 {trace.sources.map((item, index) => <details key={item.id} open={index === 0}>

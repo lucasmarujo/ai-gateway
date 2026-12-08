@@ -8,7 +8,9 @@ Um chat com Groq e um diagrama interativo da execução. Explore roteamento, cha
 
 > Onde está o pedido DEMO-2048 e qual é a próxima atualização?
 
-Na demo, a conversa aparece à esquerda e o mapa da execução à direita. As conexões animam durante a execução. Use zoom para explorar o fluxo e selecione os nós para ver duração, estado, modelo e resultado. No celular, alterne entre as abas **Conversa** e **Execução**. No modo ao vivo, você também pode escolher o perfil do gateway e o estilo da resposta.
+Na demo, a conversa aparece à esquerda e o mapa branco coloca o AI Gateway no centro. As setas mostram a direção das chamadas e dos retornos. Selecione um nó para inspecionar **Entrada** e **Saída** ou use **Sequência** para rever uma operação e destacar a conexão correspondente. No celular, alterne entre **Conversa** e **Execução**.
+
+O inspetor recebe campos aprovados para cada operação, como o modelo, a ferramenta, as dimensões do vetor, as fontes recuperadas e o resultado do catálogo fictício. A mensagem e a resposta exibidas no inspetor vêm da conversa aberta nesta aba. Credenciais, prompts internos e conteúdo de raciocínio ficam fora dos eventos públicos.
 
 ```mermaid
 flowchart LR

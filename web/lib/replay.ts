@@ -69,41 +69,58 @@ export async function playReplay(scenario: Scenario, receive: (event: RunEvent) 
     receive({ ...body, version: 1, runId, sequence: ++sequence, timeMs });
   }
 
-  async function step(id: StepId, state: StepPayload["state"], detail: string, delay: number, fields = {}) {
+  async function step(id: StepId, state: StepPayload["state"], detail: string, delay: number,
+    fields: Omit<StepPayload, "id" | "state" | "detail"> = {}) {
     await emit({ type: "step", payload: { id, state, detail, ...fields } }, delay);
   }
 
   await emit({ type: "run_started", payload: { profile, policy: "router-v2" } });
-  await step("admission", "active", "Validando sessão e orçamento", 100);
-  await step("admission", "done", "Sessão, cota e orçamento validados", 104);
-  await step("route", "done", scenarios[scenario].description, 180, { model });
+  await step("admission", "active", "Reservar execução", 100, { input: { operation: "Reserva de execução" } });
+  await step("admission", "done", "Sessão, cota e orçamento validados", 104, { output: { admitted: true } });
+  await step("route", "done", scenarios[scenario].description, 180, {
+    model, input: { profile }, output: { model, policy: "router-v2" },
+  });
 
   if (useRag) {
     const embedding = { model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" };
-    await step("embedding", "active", "Vetorizando a consulta", 180, embedding);
-    await step("embedding", "done", "Vetor da consulta · 384 dimensões", 260, embedding);
-    await step("retrieval", "active", "Buscando trechos por distância cosseno", 130);
+    await step("embedding", "active", "Vetorizar consulta", 180, {
+      ...embedding, input: { kind: "query", characters: scenarios[scenario].prompt.length },
+    });
+    await step("embedding", "done", "Vetor da consulta", 260, { ...embedding, output: { dimensions: 384 } });
+    await step("retrieval", "active", "Buscar trechos por distância cosseno", 130, {
+      input: { dimensions: 384, metric: "Cosseno", limit: 3 },
+    });
     await emit({ type: "sources", payload: { items: demoSources } }, 150);
-    await step("retrieval", "done", "Redis Search · busca vetorial", 70, { result: "1 fonte acima do limiar" });
+    await step("retrieval", "done", "Redis Search · busca vetorial", 70, { output: { matches: 1, sources: "S1" } });
   }
 
-  await step("inference", "active", "Inferência inicial", 240, { model });
+  const inference = { model, input: { model, streaming: true, maxTokens: 768,
+    tool: useRag || recovering ? null : "lookup_demo_order", sources: useRag ? "S1" : null } };
+  const order = { tool: "lookup_demo_order", order: "DEMO-2048" };
+  const orderResult = { status: "Em rota de entrega", deliveryWindow: "Hoje, das 14h às 18h", nextEvent: "Confirmação de entrega" };
+  await step("inference", "active", "Inferência inicial", 240, inference);
 
   if (recovering) {
-    await step("inference", "error", "429 · limite temporário do provedor", 240);
-    await step("retry", "active", "429 · nova tentativa no mesmo modelo", 380, { model });
+    await step("inference", "error", "429 · limite temporário do provedor", 240, { output: { code: "provider_rate_limit", httpStatus: 429 } });
+    await step("retry", "active", "429 · nova tentativa no mesmo modelo", 380, inference);
   } else if (!useRag) {
-    await step("inference", "done", "Modelo solicitou uma ferramenta", 320, { model });
+    await step("inference", "done", "Modelo solicitou uma ferramenta", 320, {
+      model, output: { kind: "Solicitação de ferramenta", tool: order.tool },
+    });
     if (useMcp) {
-      await step("mcp_discovery", "active", "Streamable HTTP", 150);
-      await step("mcp_discovery", "done", "tools/list", 180, { result: "lookup_demo_order" });
-      await step("mcp_call", "active", "tools/call · lookup_demo_order", 150);
-      await step("mcp_call", "done", "tools/call · lookup_demo_order", 200, { result: "Em rota de entrega" });
+      await step("mcp_discovery", "active", "Descobrir ferramentas", 150, {
+        input: { method: "tools/list", transport: "Streamable HTTP" },
+      });
+      await step("mcp_discovery", "done", "tools/list", 180, { output: { allowedTool: order.tool } });
+      await step("mcp_call", "active", "tools/call · lookup_demo_order", 150, { input: { method: "tools/call", ...order } });
+      await step("mcp_call", "done", "tools/call · lookup_demo_order", 200, { output: orderResult });
     } else {
-      await step("tool", "active", "lookup_demo_order", 200);
-      await step("tool", "done", "lookup_demo_order", 230, { result: "Em rota de entrega" });
+      await step("tool", "active", "lookup_demo_order", 200, { input: order });
+      await step("tool", "done", "lookup_demo_order", 230, { output: orderResult });
     }
-    await step("generation", "active", "Resposta com o resultado do catálogo", 240, { model });
+    await step("generation", "active", "Enviar resultado ao modelo", 240, {
+      model, input: { model, streaming: true, toolResult: orderResult.status },
+    });
   }
 
   const firstTextMs = timeMs + 76;
@@ -115,8 +132,9 @@ export async function playReplay(scenario: Scenario, receive: (event: RunEvent) 
 
   for (const chunk of chunks) await emit({ type: "delta", payload: { text: chunk } }, 76);
   await step(recovering ? "retry" : useRag ? "inference" : "generation", "done",
-    recovering ? "429 · nova tentativa no mesmo modelo" : "Resposta recebida da Groq", 100, { model });
-  await step("response", "done", "Stream concluído", 110);
+    recovering ? "429 · nova tentativa no mesmo modelo" : "Resposta recebida da Groq", 100,
+    { model, output: { kind: "Texto em streaming", outputTokens: 62 } });
+  await step("response", "done", "Stream concluído", 110, { input: { origin: "Groq" }, output: { protocol: "SSE", completed: true } });
   await emit({
     type: "run_finished",
     payload: {

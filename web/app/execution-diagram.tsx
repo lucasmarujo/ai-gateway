@@ -1,28 +1,40 @@
 "use client";
 
-import {
-  Background, BackgroundVariant, Controls, Handle, MarkerType, Position, ReactFlow,
-  type Edge, type Node, type NodeProps,
-} from "@xyflow/react";
-import {
-  Activity, AudioWaveform, Cable, Database, GitBranch, Network, ScanSearch,
-  ShieldCheck, Sparkles, Wrench, Zap,
-} from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import type { Stage, StepId, StepState } from "../lib/events";
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { Cable, Database, MessageSquare, Network, ScanSearch, Wrench, Zap } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
+import type { Profile, TraceMark } from "../lib/events";
 
-export const stageDefinitions = {
-  admission: { name: "Admissão", subtitle: "Sessão e orçamento", icon: ShieldCheck },
-  route: { name: "Roteamento", subtitle: "Política de modelo", icon: GitBranch },
-  inference: { name: "Inferência Groq", subtitle: "Chamada ao modelo", icon: Zap },
-  retry: { name: "Recuperação", subtitle: "Nova tentativa", icon: Activity },
-  tool: { name: "Ferramenta local", subtitle: "Catálogo fictício", icon: Wrench },
-  mcp_discovery: { name: "Descoberta MCP", subtitle: "tools/list", icon: Network },
-  mcp_call: { name: "Chamada MCP", subtitle: "tools/call", icon: Cable },
-  embedding: { name: "Embeddings", subtitle: "Consulta em 384 dimensões", icon: ScanSearch },
-  retrieval: { name: "Busca vetorial", subtitle: "Redis Search", icon: Database },
-  generation: { name: "Geração final", subtitle: "Resposta fundamentada", icon: Sparkles },
-  response: { name: "Resposta", subtitle: "Texto em streaming", icon: AudioWaveform },
+export const componentLabels = {
+  chat: "Chat", gateway: "AI Gateway", groq: "Groq", redis: "Redis",
+  mcp: "Servidor MCP", embeddings: "Embeddings", catalog: "Catálogo local",
+};
+
+export type ComponentId = keyof typeof componentLabels;
+
+export const operations: Record<TraceMark["operation"], { component: ComponentId; label: string }> = {
+  request: { component: "chat", label: "Mensagem do chat" },
+  response: { component: "chat", label: "Resposta ao chat" },
+  admission: { component: "redis", label: "Admissão e orçamento" },
+  route: { component: "gateway", label: "Seleção de modelo" },
+  inference: { component: "groq", label: "Inferência inicial" },
+  retry: { component: "groq", label: "Nova tentativa" },
+  generation: { component: "groq", label: "Geração final" },
+  embedding: { component: "embeddings", label: "Vetorização da consulta" },
+  retrieval: { component: "redis", label: "Busca vetorial" },
+  mcp_discovery: { component: "mcp", label: "tools/list" },
+  mcp_call: { component: "mcp", label: "tools/call" },
+  tool: { component: "catalog", label: "Consulta de pedido" },
+};
+
+const componentDetails = {
+  chat: { label: "Mensagem e resposta", icon: MessageSquare },
+  gateway: { label: "Roteamento e orquestração", icon: Network },
+  groq: { label: "Inferência", icon: Zap },
+  redis: { label: "Cotas e busca vetorial", icon: Database },
+  mcp: { label: "Catálogo remoto", icon: Cable },
+  embeddings: { label: "Modelo multilíngue", icon: ScanSearch },
+  catalog: { label: "Ferramenta local", icon: Wrench },
 };
 
 export function millis(value: number | null | undefined) {
@@ -30,119 +42,119 @@ export function millis(value: number | null | undefined) {
   return value >= 1000 ? (value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " s" : value + " ms";
 }
 
-type StepStatus = StepState | "pending";
-type FlowStep = Node<{
-  stepId: StepId;
-  stage?: Stage;
-  status: StepStatus;
-  selected: boolean;
-  onSelect: (id: StepId) => void;
-}, "step">;
+export function direction(mark: TraceMark): [ComponentId, ComponentId] {
+  const { component } = operations[mark.operation];
+  if (mark.operation === "request") return ["chat", "gateway"];
+  if (mark.operation === "response") return ["gateway", "chat"];
+  if (mark.state === "active") return ["gateway", component];
+  return [component, "gateway"];
+}
 
-const statusLabels: Record<StepStatus, string> = {
-  pending: "Aguardando", active: "Executando", done: "Concluída", error: "Interrompida",
-};
+type FlowComponent = Node<{
+  component: ComponentId;
+  active: boolean;
+  selected: boolean;
+  onSelect: (component: ComponentId) => void;
+}, "component">;
 
 const positions = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
+type Side = keyof typeof positions;
+type ComponentLayout = Record<ComponentId, readonly [number, number, Side, Side]>;
 
-function ExecutionNode({ data }: NodeProps<FlowStep>) {
-  const { stepId, status, stage, selected, onSelect } = data;
-  const definition = stageDefinitions[stepId];
+function FlowComponentNode({ data }: NodeProps<FlowComponent>) {
+  const { component, active, selected, onSelect } = data;
+  const definition = componentDetails[component];
   const Icon = definition.icon;
   return (
-    <div className={"diagram-node " + status + (selected ? " inspected" : "")}>
-      {Object.entries(positions).map(([id, position]) => <Handle key={id + "-in"} id={id} position={position} type="target" isConnectable={false} />)}
-      {Object.entries(positions).map(([id, position]) => <Handle key={id + "-out"} id={id} position={position} type="source" isConnectable={false} />)}
-      <button type="button" className="diagram-node-button nodrag nopan" aria-pressed={selected} onClick={() => onSelect(stepId)}>
-        <span className="diagram-icon"><Icon size={17} /></span>
-        <span className="diagram-copy"><strong>{definition.name}</strong><small>{definition.subtitle}</small></span>
-        <span className="diagram-state"><span className="status-dot" />{statusLabels[status]}
-          {status === "done" && stage?.durationMs != null && <span className="diagram-duration">{millis(stage.durationMs)}</span>}
-        </span>
+    <div className={"topology-node " + component + (active ? " active" : "")}>
+      {Object.entries(positions).map(([side, position]) => <Handle key={side + "-in"} id={side} position={position} type="target" isConnectable={false} />)}
+      {Object.entries(positions).map(([side, position]) => <Handle key={side + "-out"} id={side} position={position} type="source" isConnectable={false} />)}
+      <button type="button" className="topology-node-button nodrag nopan" aria-pressed={selected} onClick={() => onSelect(component)}>
+        <span className="topology-icon"><Icon size={18} /></span>
+        <span className="topology-name"><strong>{componentLabels[component]}</strong><small>{definition.label}</small></span>
       </button>
     </div>
   );
 }
 
-const nodeTypes = { step: ExecutionNode };
-const nodeWidth = 152;
-const nodeHeight = 72;
-const pitchX = 195;
-const pitchY = 113;
+const nodeTypes = { component: FlowComponentNode };
+const desktop = {
+  gateway: [264, 140, "top", "bottom"], chat: [264, 0, "top", "bottom"],
+  groq: [528, 140, "right", "left"], redis: [0, 140, "left", "right"],
+  embeddings: [264, 280, "bottom", "top"], mcp: [264, 280, "bottom", "top"], catalog: [264, 280, "bottom", "top"],
+} as const satisfies ComponentLayout;
+const compact = {
+  ...desktop,
+  gateway: [115, 135, "top", "bottom"], chat: [115, 0, "top", "bottom"],
+  groq: [230, 255, "right", "top"], redis: [0, 255, "left", "top"],
+  embeddings: [115, 365, "bottom", "top"], mcp: [115, 365, "bottom", "top"], catalog: [115, 365, "bottom", "top"],
+} as const satisfies ComponentLayout;
 
-export default function ExecutionDiagram({ graph, stages, selected, onSelect, failed }: {
-  graph: StepId[];
-  stages: Stage[];
-  selected: StepId;
-  onSelect: (id: StepId) => void;
-  failed: boolean;
+export default memo(function ExecutionDiagram({ profile, selected, mark, following, onSelect }: {
+  profile: Profile;
+  selected: ComponentId;
+  mark?: TraceMark;
+  following: boolean;
+  onSelect: (component: ComponentId) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = useState(3);
-  const [reduced, setReduced] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
-    const wrapper = container.current;
-    if (!wrapper) return;
+    if (!container.current) return;
     const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (width > 0) setColumns(width < 470 ? 2 : 3);
+      if (entry.contentRect.width > 0) setNarrow(entry.contentRect.width < 540);
     });
-    observer.observe(wrapper);
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const updateMotion = () => setReduced(motion.matches);
-    updateMotion();
-    motion.addEventListener("change", updateMotion);
-    return () => {
-      observer.disconnect();
-      motion.removeEventListener("change", updateMotion);
-    };
+    observer.observe(container.current);
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => { observer.disconnect(); media.removeEventListener("change", update); };
   }, []);
 
-  const byId = new Map(stages.map((stage) => [stage.id, stage]));
-  const flowNodes: FlowStep[] = graph.map((id, index) => {
-    const row = Math.floor(index / columns);
-    const offset = index % columns;
-    const column = row % 2 === 0 ? offset : columns - 1 - offset;
-    const stage = byId.get(id);
-    const status = stage?.state === "active" && failed ? "error" : stage?.state ?? "pending";
+  const components: ComponentId[] = ["chat", "redis", "gateway", "groq"];
+  if (profile === "rag") components.push("embeddings");
+  if (profile === "mcp") components.push("mcp");
+  if (profile === "tools") components.push("catalog");
+  const layout = narrow ? compact : desktop;
+  const path = mark && direction(mark);
+  const nodes: FlowComponent[] = components.map((component) => {
+    const [x, y] = layout[component];
     return {
-      id, type: "step", position: { x: column * pitchX, y: row * pitchY }, width: nodeWidth, height: nodeHeight,
-      data: { stepId: id, stage, status, selected: selected === id, onSelect },
+      id: component, type: "component", position: { x, y }, width: 166, height: 54,
+      data: { component, active: path?.includes(component) ?? false, selected: selected === component, onSelect },
     };
   });
 
-  const edges: Edge[] = flowNodes.slice(1).map((target, index) => {
-    const source = flowNodes[index];
-    const vertical = source.position.y !== target.position.y;
-    const right = target.position.x > source.position.x;
-    const status = target.data.status;
-    const color = status === "error" ? "#b65a4c" : status === "pending" ? "#9aada3" : "#16815c";
+  const edges: Edge[] = components.filter((id) => id !== "gateway").map((id) => {
+    const [, , gatewaySide, componentSide] = layout[id];
+    const selectedPath = path?.includes(id) && path?.includes("gateway");
+    const inbound = selectedPath && path?.[0] === id;
+    const returning = mark?.operation === "response" || mark?.state === "done";
+    const color = mark?.state === "error" ? "#b64337" : returning ? "#0e7852" : "#255bd1";
+    const source = inbound ? id : "gateway";
+    const target = inbound ? "gateway" : id;
     return {
-      id: source.id + "-" + target.id, source: source.id, target: target.id,
-      sourceHandle: vertical ? "bottom" : right ? "right" : "left",
-      targetHandle: vertical ? "top" : right ? "left" : "right",
-      type: "smoothstep", animated: status === "active" && !reduced,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
-      style: { stroke: color, strokeWidth: status === "active" ? 2.7 : 1.6, strokeDasharray: status === "pending" ? "4 4" : undefined },
+      id, source, target, ariaLabel: componentLabels[source] + " para " + componentLabels[target],
+      sourceHandle: inbound ? componentSide : gatewaySide, targetHandle: inbound ? gatewaySide : componentSide,
+      type: "smoothstep", animated: Boolean(selectedPath && following && !reducedMotion),
+      markerEnd: selectedPath ? { type: MarkerType.ArrowClosed, width: 17, height: 17, color } : undefined,
+      style: { stroke: selectedPath ? color : "#c7cdd7", strokeWidth: selectedPath ? 2.4 : 1.3 },
+      zIndex: selectedPath ? 1 : 0,
     };
   });
 
-  const rows = Math.ceil(graph.length / columns);
   return (
-    <div className="diagram" ref={container} style={{ height: Math.max(268, rows * pitchY + 30) }} aria-label="Diagrama de execução">
-      <ReactFlow
-        key={columns + ":" + graph.join(",")}
-        nodes={flowNodes} edges={edges} nodeTypes={nodeTypes}
-        nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}
-        edgesFocusable={false} elementsSelectable={false} fitView fitViewOptions={{ padding: .18, maxZoom: 1 }}
-        minZoom={.32} maxZoom={1.9} zoomOnScroll={false} preventScrolling={false}
-        attributionPosition="bottom-left"
-      >
-        <Background variant={BackgroundVariant.Dots} color="#c7d8ce" gap={15} size={1.1} />
-        <Controls showInteractive={false} position={columns === 2 ? "top-right" : "bottom-right"}
-          orientation={columns === 2 ? "horizontal" : "vertical"} aria-label="Controles do diagrama" />
+    <div ref={container} className="diagram" aria-label="Diagrama de execução">
+      <ReactFlow key={profile + ":" + narrow} className="light" nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+        nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
+        elementsSelectable={false} fitView fitViewOptions={{ padding: "14px", maxZoom: 1 }}
+        minZoom={.35} maxZoom={2} zoomOnScroll={false} preventScrolling={false} attributionPosition="bottom-left">
+        <Background color="#dce1e9" gap={20} size={1.1} />
+        <Controls showInteractive={false} position="top-right" orientation="horizontal" aria-label="Controles do diagrama" />
       </ReactFlow>
     </div>
   );
-}
+});

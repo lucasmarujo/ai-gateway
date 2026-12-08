@@ -56,13 +56,20 @@ public sealed class GatewayTests : IAsyncLifetime
         var events = await ReadEvents(response);
         var types = events.Select(item => item.GetProperty("type").GetString()).ToArray();
 
-        Assert.Equal(new[] { "run_started", "step", "step", "step", "step", "step", "step", "step", "delta", "step", "step", "run_finished" }, types);
+        Assert.Equal(new[] { "run_started", "step", "step", "step", "step", "step", "step", "step", "step", "delta", "step", "step", "run_finished" }, types);
         Assert.Equal(Enumerable.Range(1, events.Length), events.Select(item => item.GetProperty("sequence").GetInt32()));
         Assert.Equal(2, handler.Requests.Count);
         Assert.Contains("tool-1", handler.Requests[1]);
         Assert.Contains("DEMO-2048", handler.Requests[1]);
         Assert.DoesNotContain(events, item => item.GetRawText().Contains("PRIVATE_REASONING"));
         Assert.DoesNotContain(events, item => item.GetRawText().Contains("order_id"));
+        var steps = events.Where(item => item.GetProperty("type").GetString() == "step").Select(item => item.GetProperty("payload")).ToArray();
+        var toolSteps = steps.Where(item => item.GetProperty("id").GetString() == "tool").ToArray();
+        Assert.Equal("DEMO-2048", toolSteps[0].GetProperty("input").GetProperty("order").GetString());
+        Assert.Equal("Em rota de entrega", toolSteps[1].GetProperty("output").GetProperty("status").GetString());
+        Assert.Equal("Em rota de entrega", steps.Single(item => item.GetProperty("id").GetString() == "generation" &&
+            item.GetProperty("state").GetString() == "active").GetProperty("input").GetProperty("toolResult").GetString());
+        Assert.Null(OrderCatalog.InspectableId("untrusted-value"));
         Assert.Equal(28, events[^1].GetProperty("payload").GetProperty("inputTokens").GetInt32());
     }
 
@@ -197,6 +204,9 @@ public sealed class GatewayTests : IAsyncLifetime
             .GetProperty("payload").GetProperty("items");
         Assert.Equal("S1", sources[0].GetProperty("id").GetString());
         Assert.Equal(1, sources.GetArrayLength());
+        Assert.Contains(events, item => item.GetProperty("type").GetString() == "step" &&
+            item.GetProperty("payload").GetProperty("id").GetString() == "inference" &&
+            item.GetProperty("payload").TryGetProperty("input", out var input) && input.GetProperty("sources").GetString() == "S1");
         Assert.Contains("[S1] Objeto avariado", provider.Requests[0]);
         Assert.Contains("\"temperature\":0.2", provider.Requests[0]);
         Assert.Equal("run_finished", events[^1].GetProperty("type").GetString());

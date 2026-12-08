@@ -22,6 +22,8 @@ internal static class OrderCatalog
         ? order
         : new("unknown", "Pedido sintético não encontrado", "", "");
 
+    public static string? InspectableId(string id) => Orders.TryGetValue(id, out var order) ? order.Id : null;
+
     public static string ReadOrderId(ToolCall tool)
     {
         if (tool.Name != GroqClient.ToolName)

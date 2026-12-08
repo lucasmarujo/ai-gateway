@@ -41,13 +41,21 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
         long? firstText = null;
         var attempts = 0;
         string? active = null;
+        string? toolStatus = null;
+        string? sourceIds = null;
 
         try
         {
-            await events.SendAsync("run_started", new { profile = request.Profile, policy = PolicyVersion });
+            await events.SendAsync("run_started", new { profile = request.Profile, policy = PolicyVersion }, timeMs: 0);
             await events.SendAsync("step", new
             {
-                id = "admission", state = "done", detail = "Sessão, cota e orçamento validados", measuredMs = admissionMs
+                id = "admission", state = "active", detail = "Reservar execução",
+                input = new { operation = "Reserva de execução" }
+            }, timeMs: 0);
+            await events.SendAsync("step", new
+            {
+                id = "admission", state = "done", detail = "Sessão, cota e orçamento validados", measuredMs = admissionMs,
+                output = new { admitted = true }
             });
 
             using (Traces.StartActivity("gateway.route"))
@@ -62,7 +70,9 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
                         "tools" => "Perfil com ferramenta local autorizada",
                         _ => "Perfil de baixa latência"
                     },
-                    model = model.Id
+                    model = model.Id,
+                    input = new { profile = request.Profile, style = request.Style ?? "balanced" },
+                    output = new { model = model.Id, policy = PolicyVersion, toolsEnabled = useTools }
                 });
 
             var hasContext = request.Profile != "rag" || await AugmentAsync();
@@ -83,6 +93,7 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
                 {
                     var orderId = OrderCatalog.ReadOrderId(tool);
                     var result = request.Profile == "mcp" ? await LookupMcpAsync(orderId) : await LookupLocalAsync(orderId);
+                    toolStatus = result.Status;
                     active = null;
                     messages.Add(new
                     {
@@ -98,7 +109,12 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
             if (firstText is null)
                 throw new ProviderException("empty_response");
 
-            await events.SendAsync("step", new { id = "response", state = "done", detail = "Stream concluído" });
+            await events.SendAsync("step", new
+            {
+                id = "response", state = "done", detail = "Stream concluído",
+                input = new { origin = attempts > 0 ? "Groq" : "Gateway", attempts = attempts },
+                output = new { protocol = "SSE", completed = true }
+            });
             await events.SendAsync("run_finished", new
             {
                 durationMs = events.Elapsed, firstTextMs = firstText, attempts,
@@ -133,7 +149,10 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
                 try
                 {
                     if (active is not null)
-                        await events.SendAsync("step", new { id = active, state = "error", detail = outcome }, errorDeadline.Token);
+                        await events.SendAsync("step", new
+                        {
+                            id = active, state = "error", detail = outcome, output = new { code = outcome }
+                        }, errorDeadline.Token);
                     await events.SendAsync("run_error", new { code = outcome }, errorDeadline.Token);
                 }
                 catch (Exception writeError) when (writeError is IOException or OperationCanceledException) { }
@@ -158,20 +177,37 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
             active = "embedding";
             using (Traces.StartActivity("rag.embedding"))
             {
-                await events.SendAsync("step", new { id = active, state = "active", detail = "Vetorizando a consulta", model = RagService.EmbeddingModel });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "active", detail = "Vetorizando a consulta", model = RagService.EmbeddingModel,
+                    input = new { kind = "query", characters = Math.Min(request.Messages[^1].Content.Trim().Length, 2000) }
+                });
                 vector = await rag.EmbedQueryAsync(request.Messages[^1].Content, deadline);
-                await events.SendAsync("step", new { id = active, state = "done", detail = "Vetor da consulta · 384 dimensões", model = RagService.EmbeddingModel });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "done", detail = "Vetor da consulta", model = RagService.EmbeddingModel,
+                    output = new { dimensions = vector.Length }
+                });
             }
 
             active = "retrieval";
             IReadOnlyList<RetrievedSource> sources;
             using (var retrieval = Traces.StartActivity("rag.retrieval"))
             {
-                await events.SendAsync("step", new { id = active, state = "active", detail = "Buscando trechos por distância cosseno" });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "active", detail = "Busca dos vetores mais próximos",
+                    input = new { dimensions = vector.Length, metric = "Cosseno", limit = RagService.ResultCount }
+                });
                 sources = await rag.FindAsync(vector, deadline);
+                sourceIds = string.Join(", ", sources.Select(source => source.Id));
                 retrieval?.SetTag("rag.source_count", sources.Count);
                 await events.SendAsync("sources", new { items = sources });
-                await events.SendAsync("step", new { id = active, state = "done", detail = "Redis Search · busca vetorial", result = $"{sources.Count} fontes acima do limiar" });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "done", detail = "Redis Search · busca vetorial",
+                    output = new { matches = sources.Count, sources = sourceIds }
+                });
                 var context = string.Join("\n", sources.Select(source => $"[{source.Id}] {source.Title}: {source.Excerpt}"));
                 messages[0] = new { role = "system", content = SystemPrompt + "\n\n" + RagPrompt + "\n\n" + context };
             }
@@ -182,9 +218,13 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
         async Task<DemoOrder> LookupLocalAsync(string id)
         {
             active = "tool";
-            await events.SendAsync("step", new { id = active, state = "active", detail = GroqClient.ToolName });
+            await events.SendAsync("step", new
+            {
+                id = active, state = "active", detail = GroqClient.ToolName,
+                input = new { tool = GroqClient.ToolName, order = OrderCatalog.InspectableId(id) }
+            });
             var result = OrderCatalog.Lookup(id);
-            await events.SendAsync("step", new { id = active, state = "done", detail = GroqClient.ToolName, result = result.Status });
+            await SendOrderOutputAsync(GroqClient.ToolName, result);
             return result;
         }
 
@@ -192,21 +232,39 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
         {
             using var span = Traces.StartActivity("mcp.catalog");
             active = "mcp_discovery";
-            await events.SendAsync("step", new { id = active, state = "active", detail = "Descobrindo ferramentas via Streamable HTTP" });
+            await events.SendAsync("step", new
+            {
+                id = active, state = "active", detail = "Descobrindo ferramentas via Streamable HTTP",
+                input = new { method = "tools/list", transport = "Streamable HTTP" }
+            });
             var result = await mcp.LookupAsync(id, async () =>
             {
-                await events.SendAsync("step", new { id = active, state = "done", detail = "tools/list", result = GroqClient.ToolName });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "done", detail = "tools/list", result = GroqClient.ToolName,
+                    output = new { allowedTool = GroqClient.ToolName }
+                });
                 active = "mcp_call";
-                await events.SendAsync("step", new { id = active, state = "active", detail = "tools/call · lookup_demo_order" });
+                await events.SendAsync("step", new
+                {
+                    id = active, state = "active", detail = "tools/call · lookup_demo_order",
+                    input = new { method = "tools/call", tool = GroqClient.ToolName, order = OrderCatalog.InspectableId(id) }
+                });
             }, deadline);
-            await events.SendAsync("step", new { id = active, state = "done", detail = "tools/call · lookup_demo_order", result = result.Status });
+            await SendOrderOutputAsync("tools/call · lookup_demo_order", result);
             return result;
         }
+
+        Task SendOrderOutputAsync(string detail, DemoOrder result) => events.SendAsync("step", new
+        {
+            id = active, state = "done", detail, result = result.Status,
+            output = new { status = result.Status, deliveryWindow = result.DeliveryWindow, nextEvent = result.NextEvent }
+        });
 
         async Task<ToolCall?> InferAsync(string id, Model selectedModel, bool tools, string detail)
         {
             active = id;
-            await events.SendAsync("step", new { id, state = "active", detail, model = selectedModel.Id });
+            await SendInferenceInputAsync(id, detail, selectedModel, tools);
             Completion completion;
             try
             {
@@ -220,28 +278,50 @@ internal sealed class RunExecutor(GroqClient provider, RagService rag, McpCatalo
                 if (!isRateLimit)
                     model = selectedModel == Model.Fast ? Model.Tools : Model.Fast;
                 detail = isRateLimit ? "429 · nova tentativa no mesmo modelo" : "Falha transitória · modelo alternativo";
-                await events.SendAsync("step", new { id, state = "error", detail = "Falha antes da saída do modelo" });
-                active = "retry";
                 await events.SendAsync("step", new
                 {
-                    id = active,
-                    state = "active",
-                    detail,
-                    model = model.Id
+                    id, state = "error", detail = "Falha antes da saída do modelo",
+                    output = new { code = exception is ProviderException error ? error.Code : "provider_unavailable" }
                 });
+                active = "retry";
                 if (retryAfter is { } wait && wait > TimeSpan.Zero)
                     await Task.Delay(wait, deadline);
                 else
                     await Task.Delay(TimeSpan.FromMilliseconds(200), deadline);
 
+                await SendInferenceInputAsync(active, detail, model, tools);
                 completion = await AttemptAsync(model, tools);
                 id = "retry";
             }
 
-            await events.SendAsync("step", new { id, state = "done", detail, model = model.Id });
+            await events.SendAsync("step", new
+            {
+                id, state = "done", detail, model = model.Id,
+                output = new
+                {
+                    kind = completion.Tool is null ? "Texto em streaming" : "Solicitação de ferramenta",
+                    tool = completion.Tool?.Name == GroqClient.ToolName ? GroqClient.ToolName : null,
+                    inputTokens = completion.Usage?.Input,
+                    outputTokens = completion.Usage?.Output
+                }
+            });
             active = null;
             return completion.Tool;
         }
+
+        Task SendInferenceInputAsync(string id, string detail, Model selectedModel, bool tools) =>
+            events.SendAsync("step", new
+            {
+                id, state = "active", detail, model = selectedModel.Id,
+                input = new
+                {
+                    model = selectedModel.Id, messages = messages.Count, streaming = true,
+                    tool = tools ? GroqClient.ToolName : null,
+                    maxTokens = GatewaySettings.OutputTokens,
+                    toolResult = toolStatus,
+                    sources = sourceIds
+                }
+            });
 
         async Task<Completion> AttemptAsync(Model selectedModel, bool tools)
         {

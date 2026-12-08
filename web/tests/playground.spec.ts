@@ -3,20 +3,24 @@ import { expect, test } from "@playwright/test";
 test("replay shows the tool, model and response with accessible details", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /^Rastrear pedido/ }).click();
-  await expect(page.getByText("A próxima atualização será a confirmação")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversa" }).getByText("A próxima atualização será a confirmação")).toBeVisible();
   await expect(page.getByText("Concluída", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Ferramenta local/ }).focus();
+  await page.getByLabel("Diagrama de execução").getByRole("button", { name: /^Catálogo local/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("lookup_demo_order · Em rota de entrega")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Entrada", exact: true })).toContainText("DEMO-2048");
+  await expect(page.getByRole("region", { name: "Saída", exact: true })).toContainText("Em rota de entrega");
   await expect(page.getByText("Dados sintéticos")).toBeVisible();
 });
 
 test("429 replay recovers and identifies the retry policy", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /^Simular erro 429/ }).click();
-  await expect(page.getByText("A segunda tentativa concluiu a resposta.")).toBeVisible();
-  await page.getByRole("button", { name: /^Recuperação/ }).click();
-  await expect(page.getByText("429 · nova tentativa no mesmo modelo")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversa" }).getByText("A segunda tentativa concluiu a resposta.")).toBeVisible();
+  await page.getByRole("button", { name: /^Groq Inferência/ }).click();
+  const inspector = page.getByRole("region", { name: "Entrada e saída do nó" });
+  await expect(inspector.getByText("429 · nova tentativa no mesmo modelo")).toBeVisible();
+  await inspector.getByRole("button", { name: "Inferência inicial" }).click();
+  await expect(inspector.getByRole("region", { name: "Saída", exact: true })).toContainText("provider_rate_limit");
 });
 
 test("an active replay can be stopped before a response", async ({ page }) => {
@@ -42,7 +46,7 @@ test("mobile switches panels and honors reduced motion", async ({ page }) => {
   await expect(page.getByText("Concluída", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await page.getByRole("button", { name: "Conversa", exact: true }).click();
-  await expect(page.getByText("A próxima atualização será a confirmação")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversa" }).getByText("A próxima atualização será a confirmação")).toBeVisible();
 });
 
 test("live request requires a configured deployment and leaves replay usable", async ({ page }) => {
@@ -52,25 +56,42 @@ test("live request requires a configured deployment and leaves replay usable", a
   await page.getByRole("button", { name: "Enviar mensagem" }).click();
   await expect(page.getByText("O modo ao vivo está desligado neste ambiente.")).toBeVisible();
   await page.getByRole("button", { name: "Replay", exact: true }).click();
-  await expect(page.getByText("Experimente uma execução")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cenários" })).toBeVisible();
 });
 
 test("RAG replay links a citation to its source and shows vector stages", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /^Buscar na base RAG/ }).click();
   await page.getByRole("button", { name: "Ver fonte S1" }).click();
-  await expect(page.getByRole("button", { name: /^Embeddings/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Busca vetorial/ })).toHaveAttribute("aria-pressed", "true");
+  const diagram = page.getByLabel("Diagrama de execução");
+  await expect(diagram.getByRole("button", { name: /^Embeddings/ })).toBeVisible();
+  await expect(diagram.getByRole("button", { name: /^Redis Cotas/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Entrada", exact: true })).toContainText("384");
+  await expect(page.getByRole("region", { name: "Saída", exact: true })).toContainText("S1");
   await expect(page.getByRole("region", { name: "Fontes recuperadas" })).toContainText("48 horas");
 });
 
-test("MCP replay exposes discovery and invocation as separate nodes", async ({ page }) => {
+test("MCP replay shows inputs, outputs and both directions of traffic", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   await page.getByRole("button", { name: /^Consultar via MCP/ }).click();
   await expect(page.getByRole("region", { name: "Mapa da execução" }).getByRole("status")).toHaveText("Concluída", { timeout: 10_000 });
-  await expect(page.getByRole("button", { name: /^Descoberta MCP/ })).toBeVisible();
-  await page.getByRole("button", { name: /^Chamada MCP/ }).click();
-  await expect(page.getByText("tools/call · lookup_demo_order · Em rota de entrega")).toBeVisible();
+  const diagram = page.getByLabel("Diagrama de execução");
+  await expect(diagram.locator(".react-flow")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(diagram.getByRole("button", { name: /^AI Gateway/ })).toBeVisible();
+  await diagram.getByRole("button", { name: /^Servidor MCP/ }).click();
+  const inspector = page.getByRole("region", { name: "Entrada e saída do nó" });
+  await expect(inspector.getByRole("region", { name: "Saída", exact: true })).toContainText("Em rota de entrega");
+  await inspector.getByRole("button", { name: "tools/list", exact: true }).click();
+  await expect(inspector.getByRole("region", { name: "Entrada", exact: true })).toContainText("Streamable HTTP");
+  await expect(inspector.getByRole("region", { name: "Saída", exact: true })).toContainText("lookup_demo_order");
+  const sequence = page.getByRole("region", { name: "Sequência de chamadas" });
+  await sequence.getByRole("button", { name: /AI Gateway.*Servidor MCP.*Chamada.*tools\/call/ }).click();
+  await expect(diagram.locator(".react-flow__edge[data-id='mcp']")).toHaveAttribute("aria-label", "AI Gateway para Servidor MCP");
+  await sequence.getByRole("button", { name: "Próximo evento" }).click();
+  await expect(diagram.locator(".react-flow__edge[data-id='mcp']")).toHaveAttribute("aria-label", "Servidor MCP para AI Gateway");
+  await sequence.getByRole("button", { name: "Seguir" }).click();
+  await expect(diagram.locator(".react-flow__edge[data-id='chat']")).toHaveAttribute("aria-label", "AI Gateway para Chat");
 });
 
 test("live options are sent together and native Groq citations open the source", async ({ page }) => {
