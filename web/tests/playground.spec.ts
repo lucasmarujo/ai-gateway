@@ -41,12 +41,38 @@ test("mobile switches panels and honors reduced motion", async ({ page }) => {
   await page.getByRole("button", { name: "Executar replay" }).click();
   await page.getByRole("button", { name: "Execução", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Mapa da execução" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Mapa da execução" })).toHaveCSS("animation-name", "none");
   await expect(page.getByRole("button", { name: "Fit View" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Conversa" })).not.toBeVisible();
   await expect(page.getByText("Concluída", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.getByRole("region", { name: "Sequência de chamadas" })
+    .getByRole("button", { name: /AI Gateway.*Catálogo local.*Chamada/ }).click();
+  await expect(page.getByLabel("Diagrama de execução").locator(".traffic-packet")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Entrada", exact: true })).toContainText("DEMO-2048");
   await page.getByRole("button", { name: "Conversa", exact: true }).click();
   await expect(page.getByRole("region", { name: "Conversa" }).getByText("A próxima atualização será a confirmação")).toBeVisible();
+});
+
+test("replay animates progress, a selected connection and copy feedback", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const graph = page.getByLabel("Diagrama de execução");
+  const chat = page.getByRole("region", { name: "Conversa" });
+  await expect(page.getByRole("region", { name: "Mapa da execução" })).toHaveCSS("animation-name", "panel-enter");
+  await chat.getByRole("button", { name: /^Consultar via MCP/ }).click();
+  await expect(chat.locator(".waiting-dots")).toBeVisible();
+  await expect(graph.locator(".traffic-packet animateMotion")).toHaveAttribute("repeatCount", "indefinite");
+  await expect(page.getByRole("region", { name: "Mapa da execução" }).getByRole("status")).toHaveText("Concluída");
+  await expect(page.locator(".metric-ready").first()).toHaveCSS("animation-name", "metric-enter");
+  await page.getByRole("region", { name: "Sequência de chamadas" })
+    .getByRole("button", { name: /Servidor MCP.*AI Gateway.*Retorno.*tools\/call/ }).click();
+  await expect(graph.locator(".react-flow__edge[data-id='mcp'] .traffic-packet animateMotion")).toHaveAttribute("repeatCount", "1");
+  await expect(page.locator(".io-content")).toHaveCSS("animation-name", "content-enter");
+  await chat.getByRole("button", { name: "Copiar resposta" }).click();
+  await expect(chat.getByRole("button", { name: "Copiada" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("em rota de entrega");
 });
 
 test("live request requires a configured deployment and leaves replay usable", async ({ page }) => {

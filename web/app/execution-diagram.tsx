@@ -1,6 +1,9 @@
 "use client";
 
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import {
+  Background, BaseEdge, Controls, getSmoothStepPath, Handle, MarkerType, Position, ReactFlow,
+  type Edge, type EdgeProps, type Node, type NodeProps,
+} from "@xyflow/react";
 import { Cable, Database, MessageSquare, Network, ScanSearch, Wrench, Zap } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import type { Profile, TraceMark } from "../lib/events";
@@ -52,7 +55,7 @@ export function direction(mark: TraceMark): [ComponentId, ComponentId] {
 
 type FlowComponent = Node<{
   component: ComponentId;
-  active: boolean;
+  signal?: number;
   selected: boolean;
   onSelect: (component: ComponentId) => void;
 }, "component">;
@@ -62,14 +65,15 @@ type Side = keyof typeof positions;
 type ComponentLayout = Record<ComponentId, readonly [number, number, Side, Side]>;
 
 function FlowComponentNode({ data }: NodeProps<FlowComponent>) {
-  const { component, active, selected, onSelect } = data;
+  const { component, signal, selected, onSelect } = data;
   const definition = componentDetails[component];
   const Icon = definition.icon;
   return (
-    <div className={"topology-node " + component + (active ? " active" : "")}>
+    <div className={"topology-node " + component + (signal == null ? "" : " active")}>
       {Object.entries(positions).map(([side, position]) => <Handle key={side + "-in"} id={side} position={position} type="target" isConnectable={false} />)}
       {Object.entries(positions).map(([side, position]) => <Handle key={side + "-out"} id={side} position={position} type="source" isConnectable={false} />)}
       <button type="button" className="topology-node-button nodrag nopan" aria-pressed={selected} onClick={() => onSelect(component)}>
+        {signal != null && <span key={signal} className="topology-signal" aria-hidden="true" />}
         <span className="topology-icon"><Icon size={18} /></span>
         <span className="topology-name"><strong>{componentLabels[component]}</strong><small>{definition.label}</small></span>
       </button>
@@ -77,7 +81,26 @@ function FlowComponentNode({ data }: NodeProps<FlowComponent>) {
   );
 }
 
+type TrafficEdge = Edge<{ signal?: number; following: boolean; color: string }, "traffic">;
+
+function FlowTrafficEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, markerEnd, style, data }: EdgeProps<TrafficEdge>) {
+  const [path] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  return <>
+    <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} className="traffic-edge" />
+    {data?.signal != null && <g key={data.signal} className="traffic-signal" aria-hidden="true" pointerEvents="none">
+      <path d={path} fill="none" stroke={data.color} strokeWidth={5} className="traffic-halo" />
+      <circle r={3.5} opacity={0} fill={data.color} stroke="#fff" strokeWidth={1.25} className="traffic-packet">
+        <animateMotion path={path} dur="440ms" repeatCount={data.following ? "indefinite" : 1} />
+        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.16;0.82;1" dur="440ms"
+          repeatCount={data.following ? "indefinite" : 1} />
+      </circle>
+    </g>}
+  </>;
+}
+
 const nodeTypes = { component: FlowComponentNode };
+const edgeTypes = { traffic: FlowTrafficEdge };
+const fitViewOptions = { padding: "14px", maxZoom: 1 } as const;
 const desktop = {
   gateway: [264, 140, "top", "bottom"], chat: [264, 0, "top", "bottom"],
   groq: [528, 140, "right", "left"], redis: [0, 140, "left", "right"],
@@ -124,11 +147,11 @@ export default memo(function ExecutionDiagram({ profile, selected, mark, followi
     const [x, y] = layout[component];
     return {
       id: component, type: "component", position: { x, y }, width: 166, height: 54,
-      data: { component, active: path?.includes(component) ?? false, selected: selected === component, onSelect },
+      data: { component, signal: path?.includes(component) ? mark?.sequence : undefined, selected: selected === component, onSelect },
     };
   });
 
-  const edges: Edge[] = components.filter((id) => id !== "gateway").map((id) => {
+  const edges: TrafficEdge[] = components.filter((id) => id !== "gateway").map((id) => {
     const [, , gatewaySide, componentSide] = layout[id];
     const selectedPath = path?.includes(id) && path?.includes("gateway");
     const inbound = selectedPath && path?.[0] === id;
@@ -139,7 +162,8 @@ export default memo(function ExecutionDiagram({ profile, selected, mark, followi
     return {
       id, source, target, ariaLabel: componentLabels[source] + " para " + componentLabels[target],
       sourceHandle: inbound ? componentSide : gatewaySide, targetHandle: inbound ? gatewaySide : componentSide,
-      type: "smoothstep", animated: Boolean(selectedPath && following && !reducedMotion),
+      type: "traffic",
+      data: { signal: selectedPath && !reducedMotion ? mark?.sequence : undefined, following, color },
       markerEnd: selectedPath ? { type: MarkerType.ArrowClosed, width: 17, height: 17, color } : undefined,
       style: { stroke: selectedPath ? color : "#c7cdd7", strokeWidth: selectedPath ? 2.4 : 1.3 },
       zIndex: selectedPath ? 1 : 0,
@@ -148,12 +172,13 @@ export default memo(function ExecutionDiagram({ profile, selected, mark, followi
 
   return (
     <div ref={container} className="diagram" aria-label="Diagrama de execução">
-      <ReactFlow key={profile + ":" + narrow} className="light" nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+      <ReactFlow key={profile + ":" + narrow} className="light" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
-        elementsSelectable={false} fitView fitViewOptions={{ padding: "14px", maxZoom: 1 }}
+        elementsSelectable={false} fitView fitViewOptions={fitViewOptions}
         minZoom={.35} maxZoom={2} zoomOnScroll={false} preventScrolling={false} attributionPosition="bottom-left">
         <Background color="#dce1e9" gap={20} size={1.1} />
-        <Controls showInteractive={false} position="top-right" orientation="horizontal" aria-label="Controles do diagrama" />
+        <Controls showInteractive={false} position="top-right" orientation="horizontal" aria-label="Controles do diagrama"
+          fitViewOptions={{ ...fitViewOptions, duration: reducedMotion ? 0 : 260 }} />
       </ReactFlow>
     </div>
   );

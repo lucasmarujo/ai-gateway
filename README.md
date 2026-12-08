@@ -10,6 +10,8 @@ Um chat com Groq e um diagrama interativo da execução. Explore roteamento, cha
 
 Na demo, a conversa aparece à esquerda e o mapa branco coloca o AI Gateway no centro. As setas mostram a direção das chamadas e dos retornos. Selecione um nó para inspecionar **Entrada** e **Saída** ou use **Sequência** para rever uma operação e destacar a conexão correspondente. No celular, alterne entre **Conversa** e **Execução**.
 
+Um pulso percorre a conexão selecionada para mostrar a direção do tráfego. O chat, o inspetor e os controles usam transições curtas e respeitam a preferência de movimento reduzido do sistema.
+
 O inspetor recebe campos aprovados para cada operação, como o modelo, a ferramenta, as dimensões do vetor, as fontes recuperadas e o resultado do catálogo fictício. A mensagem e a resposta exibidas no inspetor vêm da conversa aberta nesta aba. Credenciais, prompts internos e conteúdo de raciocínio ficam fora dos eventos públicos.
 
 ```mermaid

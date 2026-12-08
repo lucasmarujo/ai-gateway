@@ -95,7 +95,7 @@ export default function ExecutionInspector({ trace, prompt, profile, running, in
           <div className="sequence-controls">
             <button type="button" className="icon-button" aria-label="Evento anterior" disabled={currentIndex <= 0} onClick={() => navigate(-1)}><ChevronLeft size={16} /></button>
             <button type="button" className="icon-button" aria-label="Próximo evento" disabled={currentIndex < 0 || currentIndex >= trace.marks.length - 1} onClick={() => navigate(1)}><ChevronRight size={16} /></button>
-            <button type="button" className="follow-button" aria-pressed={selection === null} onClick={() => setSelection(null)}><Radio size={14} /> Seguir</button>
+            <button type="button" className="follow-button" data-active={running && selection === null} aria-pressed={selection === null} onClick={() => setSelection(null)}><Radio size={14} /> Seguir</button>
           </div>
         </div>
         {trace.marks.length === 0 && <p className="review-empty">Envie uma mensagem para acompanhar as chamadas.</p>}
@@ -130,10 +130,12 @@ export default function ExecutionInspector({ trace, prompt, profile, running, in
               if (mark) selectMark(mark);
             }}>{operations[operation].label}</button>)}
         </div>}
-        <p className="io-detail">{current?.detail ?? "Os dados aparecem quando o nó recebe uma chamada."}</p>
-        <div className="io-grid">
-          <Payload title="Entrada" data={input} />
-          <Payload title="Saída" data={output} />
+        <div key={current?.sequence ?? component} className="io-content">
+          <p className="io-detail">{current?.detail ?? "Os dados aparecem quando o nó recebe uma chamada."}</p>
+          <div className="io-grid">
+            <Payload title="Entrada" data={input} />
+            <Payload title="Saída" data={output} />
+          </div>
         </div>
       </section>
     </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, BookOpen, Braces, Cable, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Copy, Database,
+  Activity, BookOpen, Braces, Cable, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Coins, Copy, Database,
   FlaskConical, GitFork, Layers3, Network, Plus, Radio, Send, Square, TriangleAlert, Zap,
 } from "lucide-react";
 import type { FormEvent } from "react";
@@ -156,6 +156,8 @@ export default function Playground() {
   }
 
   const completed = trace.metrics !== null;
+  const runState = running ? "running" : trace.error ? "failed" : completed ? "complete" : "ready";
+  const copied = copyStatus === "Resposta copiada";
   const lastAssistant = question && completed && mode === "live" ? 2 : 0;
   const displayedHistory = messages.slice(0, messages.length - lastAssistant);
   const flowProfile = trace.profile ?? (mode === "replay" ? scenarios[scenario].profile : profile);
@@ -187,7 +189,7 @@ export default function Playground() {
       <main className="shell">
         <section className="intro">
           <h1>Playground</h1>
-          <div className="mode-control" aria-label="Modo de execução">
+          <div className="mode-control" data-mode={mode} aria-label="Modo de execução">
             <button type="button" className={mode === "replay" ? "mode active" : "mode"} aria-pressed={mode === "replay"} disabled={running} onClick={() => reset("replay")}><FlaskConical size={16} /> Replay</button>
             <button type="button" className={mode === "live" ? "mode active" : "mode"} aria-pressed={mode === "live"} disabled={running || replayOnly} onClick={() => reset("live")} title={replayOnly ? "Modo ao vivo disponível na instalação com backend privado." : "Executar com Groq"}><Radio size={16} /> Groq ao vivo</button>
           </div>
@@ -199,7 +201,7 @@ export default function Playground() {
           <a href={source + "/blob/main/README.md"} target="_blank" rel="noreferrer">Documentação do projeto</a>
         </aside>}
 
-        <div className="mobile-tabs" aria-label="Painéis do playground">
+        <div className="mobile-tabs" data-tab={tab} aria-label="Painéis do playground">
           <button type="button" aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>Conversa</button>
           <button type="button" aria-pressed={tab === "trace"} onClick={() => setTab("trace")}>Execução</button>
         </div>
@@ -209,7 +211,7 @@ export default function Playground() {
             <div className="panel-heading">
               <span className="panel-icon"><Braces size={20} /></span>
               <div><h2 id="chat-heading">Conversa</h2><p>{mode === "replay" ? "Ambiente de demonstração" : "Inferência com a Groq"}</p></div>
-              <button type="button" className="icon-button align-right" title="Nova conversa" aria-label="Nova conversa" onClick={() => reset()} disabled={running}><Plus size={21} /></button>
+              <button type="button" className="icon-button align-right new-chat" title="Nova conversa" aria-label="Nova conversa" onClick={() => reset()} disabled={running}><Plus size={21} /></button>
             </div>
 
             <div className="chat-content" ref={chatScroll}>
@@ -224,7 +226,7 @@ export default function Playground() {
               </div>}
 
               {displayedHistory.map((message, index) => <div key={index} className={"message " + message.role}>{message.content}</div>)}
-              {question && <div className="message user">{question}</div>}
+              {question && <div className="message user message-enter">{question}</div>}
               {question && (running || trace.answer) && <div className="assistant-block">
                 <div className="assistant-label">{mode === "live" ? "Groq" : "Resposta · Replay"}</div>
                 <div className="message assistant">{trace.answer ? trace.answer.split(/(\[S\d+\]|【S\d+】)/g).map((fragment, index) => {
@@ -234,10 +236,13 @@ export default function Playground() {
                     setTab("trace");
                     requestAnimationFrame(() => document.getElementById("retrieved-sources")?.scrollIntoView({ block: "nearest" }));
                   }}>{cited.id}</button> : fragment;
-                }) : "Aguardando resposta…"}{running && <span className="cursor" aria-hidden="true" />}</div>
+                }) : <>Aguardando resposta<span className="waiting-dots" aria-hidden="true"><i /><i /><i /></span></>}
+                  {running && trace.answer && <span className="cursor" aria-hidden="true" />}</div>
                 {!running && trace.answer && <div className="answer-actions">
-                  <button type="button" onClick={() => void copyAnswer()}><Copy size={14} /> Copiar resposta</button>
-                  {copyStatus && <span role="status">{copyStatus}</span>}
+                  <button type="button" className={copied ? "copied" : undefined} onClick={() => void copyAnswer()}>
+                    {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copiada" : "Copiar resposta"}
+                  </button>
+                  {copyStatus && <span role="status" className={copied ? "sr-only" : undefined}>{copyStatus}</span>}
                 </div>}
               </div>}
               {trace.error && <p className="error-banner" role="status"><TriangleAlert size={18} /> {errorMessages[trace.error] ?? "A execução terminou antes de concluir. Você pode tentar novamente."}</p>}
@@ -280,14 +285,14 @@ export default function Playground() {
             <div className="panel-heading">
               <span className="panel-icon"><Network size={20} /></span>
               <div><h2 id="trace-heading">Mapa da execução</h2><p>{trace.policy ? trace.policy + " · " : ""}Chamadas entre componentes</p></div>
-              <span role="status" className={"run-state" + (running ? " running" : "") + (trace.error ? " failed" : "")}><span className="status-dot" />{running ? "Em execução" : trace.error ? "Interrompida" : completed ? "Concluída" : "Pronto"}</span>
+              <span role="status" className={"run-state " + runState}><span className="status-dot" />{running ? "Em execução" : trace.error ? "Interrompida" : completed ? "Concluída" : "Pronto"}</span>
             </div>
 
             <div className="trace-content">
               <dl className="metrics">
-                <div><dt><Clock3 size={14} /> Primeiro texto</dt><dd>{millis(trace.metrics?.firstTextMs)}</dd></div>
-                <div><dt><Activity size={14} /> Tempo total</dt><dd>{millis(trace.metrics?.durationMs)}</dd></div>
-                <div><dt><Coins size={14} /> Custo estimado</dt><dd>{money(trace.metrics?.costMicroUsd)}{trace.metrics?.usagePartial && trace.metrics.costMicroUsd != null ? "*" : ""}</dd></div>
+                <div><dt><Clock3 size={14} /> Primeiro texto</dt><dd className={completed ? "metric-ready" : undefined}>{millis(trace.metrics?.firstTextMs)}</dd></div>
+                <div><dt><Activity size={14} /> Tempo total</dt><dd className={completed ? "metric-ready" : undefined}>{millis(trace.metrics?.durationMs)}</dd></div>
+                <div><dt><Coins size={14} /> Custo estimado</dt><dd className={completed ? "metric-ready" : undefined}>{money(trace.metrics?.costMicroUsd)}{trace.metrics?.usagePartial && trace.metrics.costMicroUsd != null ? "*" : ""}</dd></div>
               </dl>
 
               <ExecutionInspector key={trace.runId + ":" + sourceFocus} trace={trace} prompt={question}
@@ -295,7 +300,7 @@ export default function Playground() {
               {trace.sources.length > 0 && <section className="source-panel" id="retrieved-sources" aria-label="Fontes recuperadas">
                 <h3><Database size={15} /> Fontes recuperadas</h3>
                 {trace.sources.map((item, index) => <details key={item.id} open={index === 0}>
-                  <summary><span className="source-id">{item.id}</span> {item.title}<span className="source-score">{item.score.toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 1 })} similaridade</span></summary>
+                  <summary><ChevronRight className="source-chevron" size={14} aria-hidden="true" /><span className="source-id">{item.id}</span> {item.title}<span className="source-score">{item.score.toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 1 })} similaridade</span></summary>
                   <p>{item.excerpt}</p>
                 </details>)}
               </section>}
